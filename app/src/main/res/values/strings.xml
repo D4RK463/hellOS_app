@@ -108,4 +108,29 @@
     <string name="radio_error_refused">The device does not accept this stream (%1$s).</string>
     <string name="radio_playback_error">%1$s (%2$s) stopped: %3$s</string>
     <string name="radio_favorite_removed">Removed from favorites: %1$s</string>
+
+    <string name="menu_device_settings">Device settings</string>
+    <string name="settings_speakers_title">Speakers</string>
+    <string name="settings_speakers_hint">Level and distance of each speaker, stored in the AVR right away. The test tone plays on one speaker at a time; compare the speakers from your listening position and adjust their levels until they sound equally loud. The tone stops when you leave this screen.</string>
+    <string name="settings_unsupported">This device has no speaker settings the app can change. Speaker settings are supported for the Denon HEOS AVR.</string>
+    <string name="settings_load_failed">Could not read the settings: %1$s</string>
+    <string name="settings_error">Could not change the setting: %1$s</string>
+    <string name="settings_test_tone">Test tone</string>
+    <string name="settings_test_tone_stop">Stop tone</string>
+    <string name="settings_level">Level</string>
+    <string name="settings_level_of">Level %1$s</string>
+    <string name="settings_level_db">%1$s dB</string>
+    <string name="settings_distance">Distance</string>
+    <string name="settings_distance_of">Distance %1$s</string>
+    <string name="settings_distance_m">%1$s m</string>
+    <string name="settings_distance_ft">%1$s ft</string>
+    <string name="channel_front_left">Front left</string>
+    <string name="channel_front_right">Front right</string>
+    <string name="channel_center">Center</string>
+    <string name="channel_subwoofer">Subwoofer</string>
+    <string name="channel_surround_left">Surround left</string>
+    <string name="channel_surround_right">Surround right</string>
+    <string name="channel_surround_back_left">Surround back left</string>
+    <string name="channel_surround_back_right">Surround back right</string>
+    <string name="channel_surround_back">Surround back</string>
 </resources>

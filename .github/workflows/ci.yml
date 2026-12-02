@@ -24,8 +24,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Build and lint
-        run: ./gradlew assembleDebug lintDebug
+      - name: Test, build and lint
+        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
 
       - name: Upload the lint report
         if: failure()

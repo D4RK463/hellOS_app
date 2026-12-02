@@ -33,12 +33,13 @@ import java.util.Objects;
 
 /**
  * Single activity: the connect screen, or the tabs Now playing, Music, Queue and Rooms with the
- * {@link ControlBar} (volume, input) below them. The toolbar shows the selected player and the
- * connection state.
+ * {@link ControlBar} (volume, input) below them, and the {@link DeviceSettingsFragment} from the
+ * menu. The toolbar shows the selected player and the connection state.
  */
 public final class MainActivity extends AppCompatActivity {
 
     private static final String CONNECT_TAG = "connect";
+    private static final String SETTINGS_TAG = "settings";
 
     private ActivityMainBinding binding;
     private HeosRepository repository;
@@ -120,6 +121,19 @@ public final class MainActivity extends AppCompatActivity {
         updateChrome();
     }
 
+    /** The device settings, above the current tab; back returns to it. */
+    private void showSettings() {
+        if (isSettingsShown()) {
+            return;
+        }
+        getSupportFragmentManager().beginTransaction()
+                .replace(R.id.container, new DeviceSettingsFragment())
+                .addToBackStack(SETTINGS_TAG)
+                .commit();
+        getSupportFragmentManager().executePendingTransactions();
+        updateChrome();
+    }
+
     private void showConnect() {
         FragmentManager fragments = getSupportFragmentManager();
         if (fragments.findFragmentById(R.id.container) instanceof ConnectFragment) {
@@ -138,8 +152,9 @@ public final class MainActivity extends AppCompatActivity {
     /** Called by {@link ConnectFragment} when the user picked a device. */
     void onDeviceChosen(String host) {
         repository.connect(host);
-        // opened from the menu: back to the tabs; first start: showTab replaces the connect screen
-        getSupportFragmentManager().popBackStackImmediate(CONNECT_TAG, FragmentManager.POP_BACK_STACK_INCLUSIVE);
+        // opened from the menu: back to the tabs (also from the settings, they belong to the old
+        // device); first start: showTab replaces the connect screen
+        getSupportFragmentManager().popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
         showTab(R.id.tab_now_playing);
     }
 
@@ -147,10 +162,19 @@ public final class MainActivity extends AppCompatActivity {
         return getSupportFragmentManager().findFragmentById(R.id.container) instanceof ConnectFragment;
     }
 
+    private boolean isSettingsShown() {
+        return getSupportFragmentManager().findFragmentById(R.id.container) instanceof DeviceSettingsFragment;
+    }
+
     private void updateChrome() {
-        boolean connect = isConnectShown();
-        binding.bottomNav.setVisibility(connect ? View.GONE : View.VISIBLE);
-        controlBar.root().setVisibility(connect ? View.GONE : View.VISIBLE);
+        boolean settings = isSettingsShown();
+        // the hardware volume keys still work on the settings screen
+        boolean fullScreen = isConnectShown() || settings;
+        binding.bottomNav.setVisibility(fullScreen ? View.GONE : View.VISIBLE);
+        controlBar.root().setVisibility(fullScreen ? View.GONE : View.VISIBLE);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(settings);
+        }
         ViewCompat.requestApplyInsets(binding.container);
         invalidateOptionsMenu();
     }
@@ -168,6 +192,8 @@ public final class MainActivity extends AppCompatActivity {
         boolean connect = isConnectShown();
         List<PlayerInfo> players = Objects.requireNonNullElse(repository.players().getValue(), List.of());
         menu.findItem(R.id.action_select_player).setVisible(!connect && players.size() > 1);
+        menu.findItem(R.id.action_device_settings).setVisible(
+                !connect && !isSettingsShown() && repository.selectedPlayer().getValue() != null);
         menu.findItem(R.id.action_change_device).setVisible(!connect);
         return true;
     }
@@ -176,6 +202,14 @@ public final class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == R.id.action_select_player) {
             showPlayerChooser();
+            return true;
+        }
+        if (item.getItemId() == R.id.action_device_settings) {
+            showSettings();
+            return true;
+        }
+        if (item.getItemId() == android.R.id.home && isSettingsShown()) {
+            getOnBackPressedDispatcher().onBackPressed();
             return true;
         }
         if (item.getItemId() == R.id.action_change_device) {

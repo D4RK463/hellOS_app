@@ -32,6 +32,9 @@ protocol.
 - **Sound mode (HEOS AVR):** shows the sound mode of the original Denon HEOS AVR (Direct, Stereo,
   Dolby Pro Logic, DTS Neo:6, …) in the Now playing tab and lets you change it. Only the modes the
   AVR reports are offered. The AVR keeps one mode per input.
+- **Device settings (HEOS AVR):** in the menu of the toolbar. Level (−12 to +12 dB) and distance of
+  each active speaker, and a test tone that plays on one speaker at a time to match the levels from
+  the listening position. The tone stops when the screen is left.
 - **Live updates:** changes made on the device, with the remote or in another app appear
   immediately.
 - English and German user interface.
@@ -58,7 +61,7 @@ The app controls the devices while it is open. It does not keep a connection in 
 
 ### Planned
 
-- Sound mode of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
+- Sound mode and speaker settings of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
 - Online radio: entering stream URLs by hand, sorting favorites
 - Quick selects of AVRs, reordering the queue, and more
 
@@ -69,7 +72,7 @@ See [docs/IDEAS.md](docs/IDEAS.md) for the full list of ideas.
 - Android 14 (API 34) or newer
 - Phone and HEOS devices in the same Wi-Fi network
 - HEOS devices reachable on TCP port 1255; discovery uses SSDP (UDP multicast)
-- Sound mode of the HEOS AVR: HTTP on TCP port 60006 of the AVR
+- Sound mode and device settings of the HEOS AVR: HTTP on TCP port 60006 of the AVR
 
 ### Sound mode of the HEOS AVR
 
@@ -79,6 +82,22 @@ actions `GetAudioConfig` / `SetAudioConfig`), the same way as the HEOS app. To c
 app reads the current audio configuration and sends it back with only the sound mode changed, so
 speaker settings are never touched. If the AVR does not apply a mode (e.g. a mode that does not fit
 the current signal), the app says so.
+
+### Speaker settings of the HEOS AVR
+
+The speakers use the same UPnP service (actions `GetSurroundSpeakerConfig` /
+`SetSurroundSpeakerConfig`). Found out on a HEOS AVR:
+
+- The AVR rejects the whole configuration, but accepts a single speaker group (`Front`, `Center`,
+  `Subwoofer`, `Rear`, `RearBack`, `RearBackMono`). The app sends only the group of the changed
+  speaker, with all other values as read just before.
+- `level` 0–24 is −12 to +12 dB (12 = 0 dB); `distance` is in feet, `DistUnit` is only the unit the
+  AVR shows; `test_tone` 1 plays noise on that speaker.
+- The AVR stores any value it gets, also out of range ones. The app keeps levels within −12 to
+  +12 dB and distances within 0 to 60 ft (about 18 m).
+
+The UI only knows the protocol-neutral interface `SpeakerControl`; `SpeakerControls.detect` picks
+the implementation a device answers to. Newer AVRs (Telnet) get their own implementation there.
 
 ### Permissions
 
@@ -114,6 +133,7 @@ wrapper.
 ```sh
 ./gradlew assembleDebug        # debug APK: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew lintDebug            # Android lint
+./gradlew testDebugUnitTest    # unit tests
 ./gradlew assembleRelease      # shrunk release APK (unsigned): app/build/outputs/apk/release/
 ```
 
@@ -148,7 +168,7 @@ pull request (`.github/workflows/pr-title.yml`):
 | `fix: …`, `perf: …` | patch | Fixes |
 | `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | patch | Other changes |
 
-Each pull request is also built and linted (`.github/workflows/ci.yml`).
+Each pull request is also tested, built and linted (`.github/workflows/ci.yml`).
 
 ### The hellOS library
 
@@ -167,7 +187,7 @@ name and, if needed, the Jackson version in `app/build.gradle.kts` and
 | Path | Content |
 |---|---|
 | `app/src/main/java/org/hellos/app/heos` | Connection to the HEOS system (`HeosRepository`), discovery, settings |
-| `app/src/main/java/org/hellos/app/avr` | Sound mode of the HEOS AVR over UPnP (plain Java, no Android dependencies) |
+| `app/src/main/java/org/hellos/app/avr` | Sound mode and speaker settings of the HEOS AVR over UPnP (plain Java, no Android dependencies) |
 | `app/src/main/java/org/hellos/app/ui` | Activity, the screens (fragments) and the volume/input bar |
 | `app/src/main/res` | Layouts, icons, texts (`values` English, `values-de` German) |
 | `app/libs` | hellOS library jar |
