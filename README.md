@@ -32,6 +32,13 @@ protocol.
 - **Sound mode (HEOS AVR):** shows the sound mode of the original Denon HEOS AVR (Direct, Stereo,
   Dolby Pro Logic, DTS Neo:6, …) in the Now playing tab and lets you change it. Only the modes the
   AVR reports are offered. The AVR keeps one mode per input.
+- **Device settings (HEOS AVR):** in the menu of the toolbar. Night mode, dialogue enhancement
+  (off, low, medium, high) and bass boost. Level (−12 to +12 dB) and distance of each active speaker, and a test tone that plays on one speaker at a time to match the levels from
+  the listening position. The tone stops when the screen is left.
+- **Quick selects (AVR):** in the device settings: recall the input, volume and sound mode stored
+  in one, store the current setting in it, rename it (renaming: HEOS AVR). They are stored in the
+  AVR: the same quick selects the remote control recalls, so storing or renaming one in the app
+  changes it for the remote control too.
 - **Live updates:** changes made on the device, with the remote or in another app appear
   immediately.
 - English and German user interface.
@@ -58,9 +65,9 @@ The app controls the devices while it is open. It does not keep a connection in 
 
 ### Planned
 
-- Sound mode of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
+- Sound mode, sound and speaker settings of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
 - Online radio: entering stream URLs by hand, sorting favorites
-- Quick selects of AVRs, reordering the queue, and more
+- Reordering the queue, and more
 
 See [docs/IDEAS.md](docs/IDEAS.md) for the full list of ideas.
 
@@ -69,7 +76,7 @@ See [docs/IDEAS.md](docs/IDEAS.md) for the full list of ideas.
 - Android 14 (API 34) or newer
 - Phone and HEOS devices in the same Wi-Fi network
 - HEOS devices reachable on TCP port 1255; discovery uses SSDP (UDP multicast)
-- Sound mode of the HEOS AVR: HTTP on TCP port 60006 of the AVR
+- Sound mode and device settings of the HEOS AVR: HTTP on TCP port 60006 of the AVR
 
 ### Sound mode of the HEOS AVR
 
@@ -79,6 +86,47 @@ actions `GetAudioConfig` / `SetAudioConfig`), the same way as the HEOS app. To c
 app reads the current audio configuration and sends it back with only the sound mode changed, so
 speaker settings are never touched. If the AVR does not apply a mode (e.g. a mode that does not fit
 the current signal), the app says so.
+
+### Speaker settings of the HEOS AVR
+
+The speakers use the same UPnP service (actions `GetSurroundSpeakerConfig` /
+`SetSurroundSpeakerConfig`). Found out on a HEOS AVR:
+
+- The AVR rejects the whole configuration, but accepts a single speaker group (`Front`, `Center`,
+  `Subwoofer`, `Rear`, `RearBack`, `RearBackMono`). The app sends only the group of the changed
+  speaker, with all other values as read just before.
+- `level` 0–24 is −12 to +12 dB (12 = 0 dB); `distance` is in feet, `DistUnit` is only the unit the
+  AVR shows; `test_tone` 1 plays noise on that speaker.
+- The AVR stores any value it gets, also out of range ones. The app keeps levels within −12 to
+  +12 dB and distances within 0 to 60 ft (about 18 m).
+
+### Sound settings of the HEOS AVR
+
+- Night mode and dialogue enhancement are part of `GetTvConfig` / `SetTvConfig`, e.g.
+  `<nightMode>0<level>0</level><enabled>1</enabled></nightMode>`: `level` is the setting (0 = off),
+  `enabled` says whether the AVR offers it. Night mode knows 0 and 1, dialogue enhancement 0 to 3.
+- `SetTvConfig` rejects the whole configuration, but accepts a single setting. With `<enabled>` in
+  it, switching off is ignored, so the app sends only the value and `level`.
+- Bass boost is `bassBoost` (0 or 1) in the audio configuration, changed like the sound mode.
+- Not offered: `tilt` (range unknown) and `audioDelay` / `syncMode`, which belong to sending the TV
+  sound to other HEOS devices (TV Sound Grouping), not to lip sync. `hdmiVolume` is a status value:
+  it cannot be set and the AVR computes it anew after a change of the TV configuration.
+
+### Quick selects
+
+Quick selects are six slots in the AVR, the same ones the remote control recalls. The HEOS AVR can
+also learn buttons of a TV remote control for them (`irCodeQuickSel1` to `irCodeQuickSel6` in
+`GetTvConfig`, learned with `SetTvIrLearn`; not offered by the app yet).
+
+Showing, recalling and storing quick selects is part of the HEOS protocol (hellOS `Player`), so
+it works with every AVR that has them. Renaming is not: the HEOS AVR renames them over UPnP
+(`GetQuickSelectNames` / `SetQuickSelectNames`, one `QSn` element at a time, names up to 64
+characters). The HEOS protocol reports a new name after about 3 seconds, so the app shows it
+right away itself.
+
+The UI only knows the protocol-neutral interfaces `SoundControl`, `SpeakerControl` and
+`QuickSelectNaming`; `AvrControls` picks the implementation a device answers to. Newer AVRs
+(Telnet) get their own implementations there.
 
 ### Permissions
 
@@ -114,6 +162,7 @@ wrapper.
 ```sh
 ./gradlew assembleDebug        # debug APK: app/build/outputs/apk/debug/app-debug.apk
 ./gradlew lintDebug            # Android lint
+./gradlew testDebugUnitTest    # unit tests
 ./gradlew assembleRelease      # shrunk release APK (unsigned): app/build/outputs/apk/release/
 ```
 
@@ -148,7 +197,7 @@ pull request (`.github/workflows/pr-title.yml`):
 | `fix: …`, `perf: …` | patch | Fixes |
 | `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | patch | Other changes |
 
-Each pull request is also built and linted (`.github/workflows/ci.yml`).
+Each pull request is also tested, built and linted (`.github/workflows/ci.yml`).
 
 ### The hellOS library
 
@@ -167,7 +216,7 @@ name and, if needed, the Jackson version in `app/build.gradle.kts` and
 | Path | Content |
 |---|---|
 | `app/src/main/java/org/hellos/app/heos` | Connection to the HEOS system (`HeosRepository`), discovery, settings |
-| `app/src/main/java/org/hellos/app/avr` | Sound mode of the HEOS AVR over UPnP (plain Java, no Android dependencies) |
+| `app/src/main/java/org/hellos/app/avr` | Sound mode, sound and speaker settings of the HEOS AVR over UPnP (plain Java, no Android dependencies) |
 | `app/src/main/java/org/hellos/app/ui` | Activity, the screens (fragments) and the volume/input bar |
 | `app/src/main/res` | Layouts, icons, texts (`values` English, `values-de` German) |
 | `app/libs` | hellOS library jar |
