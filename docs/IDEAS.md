@@ -18,8 +18,8 @@ The UPnP service of the HEOS AVR offers more, as sections of the device settings
 
 - Sound: tilt (`GetAudioConfig`; range unknown, negative values come back as unsigned 32-bit
   numbers), crossover and subwoofer (`GetSurroundSpeakerConfig`)
-- Quick selects: names, recall, store (`GetQuickSelectNames`, `RecallQuickSelect`,
-  `StoreQuickSelect`)
+- TV remote control: learn buttons of the TV remote for volume, inputs and quick selects
+  (`SetTvIrLearn`; learned buttons are the `irCode…` values of `GetTvConfig`)
 - Device: maximum volume (`VolumeLimit`), LED brightness, touch controls, Bluetooth, firmware
 - Live updates of these settings over a UPnP event subscription
 
@@ -37,7 +37,6 @@ and network settings.
 
 From the hellOS feature list, not built yet (none of them needs a HEOS account):
 
-- Quick selects of AVRs (show, play, assign)
 - Move queue items (drag and drop)
 - Play the input of another player
 - Check for firmware updates, reboot the device

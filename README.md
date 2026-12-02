@@ -35,6 +35,10 @@ protocol.
 - **Device settings (HEOS AVR):** in the menu of the toolbar. Night mode, dialogue enhancement
   (off, low, medium, high) and bass boost. Level (−12 to +12 dB) and distance of each active speaker, and a test tone that plays on one speaker at a time to match the levels from
   the listening position. The tone stops when the screen is left.
+- **Quick selects (AVR):** in the device settings: recall the input, volume and sound mode stored
+  in one, store the current setting in it, rename it (renaming: HEOS AVR). They are stored in the
+  AVR: the same quick selects the remote control recalls, so storing or renaming one in the app
+  changes it for the remote control too.
 - **Live updates:** changes made on the device, with the remote or in another app appear
   immediately.
 - English and German user interface.
@@ -63,7 +67,7 @@ The app controls the devices while it is open. It does not keep a connection in 
 
 - Sound mode, sound and speaker settings of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
 - Online radio: entering stream URLs by hand, sorting favorites
-- Quick selects of AVRs, reordering the queue, and more
+- Reordering the queue, and more
 
 See [docs/IDEAS.md](docs/IDEAS.md) for the full list of ideas.
 
@@ -108,9 +112,21 @@ The speakers use the same UPnP service (actions `GetSurroundSpeakerConfig` /
   sound to other HEOS devices (TV Sound Grouping), not to lip sync. `hdmiVolume` is a status value:
   it cannot be set and the AVR computes it anew after a change of the TV configuration.
 
-The UI only knows the protocol-neutral interfaces `SoundControl` and `SpeakerControl`;
-`AvrControls` picks the implementation a device answers to. Newer AVRs (Telnet) get their own
-implementations there.
+### Quick selects
+
+Quick selects are six slots in the AVR, the same ones the remote control recalls. The HEOS AVR can
+also learn buttons of a TV remote control for them (`irCodeQuickSel1` to `irCodeQuickSel6` in
+`GetTvConfig`, learned with `SetTvIrLearn`; not offered by the app yet).
+
+Showing, recalling and storing quick selects is part of the HEOS protocol (hellOS `Player`), so
+it works with every AVR that has them. Renaming is not: the HEOS AVR renames them over UPnP
+(`GetQuickSelectNames` / `SetQuickSelectNames`, one `QSn` element at a time, names up to 64
+characters). The HEOS protocol reports a new name after about 3 seconds, so the app shows it
+right away itself.
+
+The UI only knows the protocol-neutral interfaces `SoundControl`, `SpeakerControl` and
+`QuickSelectNaming`; `AvrControls` picks the implementation a device answers to. Newer AVRs
+(Telnet) get their own implementations there.
 
 ### Permissions
 

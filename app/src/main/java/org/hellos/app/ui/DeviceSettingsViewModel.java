@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel;
 
 import org.hellos.app.avr.AvrControls;
 import org.hellos.app.avr.Channel;
+import org.hellos.app.avr.QuickSelectNaming;
 import org.hellos.app.avr.SoundControl;
 import org.hellos.app.avr.SoundSettings;
 import org.hellos.app.avr.SpeakerControl;
@@ -23,6 +24,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -40,25 +42,26 @@ public final class DeviceSettingsViewModel extends ViewModel {
      * @param status   what the screen shows
      * @param sound    the sound settings; {@code null} if the device has none
      * @param speakers the speakers; {@code null} if the device has no speaker settings
+     * @param canRenameQuickSelects true if the device can rename its quick selects
      * @param pending  number of changes not answered by the device yet
      * @param error    why loading failed; only for {@link Status#FAILED}
      */
     record State(Status status, @Nullable SoundSettings sound, @Nullable SpeakerSetup speakers,
-                 int pending, @Nullable String error) {
+                 boolean canRenameQuickSelects, int pending, @Nullable String error) {
 
-        static final State LOADING = new State(Status.LOADING, null, null, 0, null);
-        static final State UNSUPPORTED = new State(Status.UNSUPPORTED, null, null, 0, null);
+        static final State LOADING = new State(Status.LOADING, null, null, false, 0, null);
+        static final State UNSUPPORTED = new State(Status.UNSUPPORTED, null, null, false, 0, null);
 
         State withSound(SoundSettings value) {
-            return new State(status, value, speakers, pending, error);
+            return new State(status, value, speakers, canRenameQuickSelects, pending, error);
         }
 
         State withSpeakers(SpeakerSetup value) {
-            return new State(status, sound, value, pending, error);
+            return new State(status, sound, value, canRenameQuickSelects, pending, error);
         }
 
         State withPending(int value) {
-            return new State(status, sound, speakers, value, error);
+            return new State(status, sound, speakers, canRenameQuickSelects, value, error);
         }
     }
 
@@ -81,6 +84,8 @@ public final class DeviceSettingsViewModel extends ViewModel {
     private SpeakerControl speakerControl;
     @Nullable
     private SoundControl soundControl;
+    @Nullable
+    private QuickSelectNaming quickSelectNaming;
 
     /** The device shown, main thread. */
     @Nullable
@@ -112,6 +117,7 @@ public final class DeviceSettingsViewModel extends ViewModel {
             silence();
             speakerControl = null;
             soundControl = null;
+            quickSelectNaming = null;
             if (newHost == null) {
                 return;
             }
@@ -119,16 +125,19 @@ public final class DeviceSettingsViewModel extends ViewModel {
             try {
                 speakerControl = AvrControls.speakers(newHost).orElse(null);
                 soundControl = AvrControls.sound(newHost).orElse(null);
+                quickSelectNaming = AvrControls.quickSelectNaming(newHost).orElse(null);
                 SpeakerSetup speakers = speakerControl == null ? null : speakerControl.read();
                 SoundSettings sound = soundControl == null ? null : soundControl.read();
-                result = speakers == null && sound == null
+                boolean naming = quickSelectNaming != null;
+                result = speakers == null && sound == null && !naming
                         ? State.UNSUPPORTED
-                        : new State(Status.READY, sound, speakers, 0, null);
+                        : new State(Status.READY, sound, speakers, naming, 0, null);
             } catch (IOException | RuntimeException e) {
                 Log.d(TAG, "No settings from " + newHost + ": " + e);
                 speakerControl = null;
                 soundControl = null;
-                result = new State(Status.FAILED, null, null, 0, message(e));
+                quickSelectNaming = null;
+                result = new State(Status.FAILED, null, null, false, 0, message(e));
             }
             State value = result;
             main.post(() -> {
@@ -162,6 +171,20 @@ public final class DeviceSettingsViewModel extends ViewModel {
 
     private void sound(Change<SoundControl, SoundSettings> change) {
         run(() -> soundControl, change, State::withSound);
+    }
+
+    // ---- quick selects -------------------------------------------------------------------------
+
+    /**
+     * Renames a quick select.
+     *
+     * @param onRenamed called with the name as stored by the device
+     */
+    void renameQuickSelect(int id, String name, Consumer<String> onRenamed) {
+        run(() -> quickSelectNaming, naming -> naming.rename(id, name), (state, stored) -> {
+            onRenamed.accept(stored);
+            return state;
+        });
     }
 
     // ---- speakers ------------------------------------------------------------------------------

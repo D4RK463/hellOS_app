@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_quick_select_play"
+        android:title="@string/quick_select_play" />
+    <item
+        android:id="@+id/action_quick_select_store"
+        android:title="@string/quick_select_store" />
+    <item
+        android:id="@+id/action_quick_select_rename"
+        android:title="@string/quick_select_rename" />
+</menu>

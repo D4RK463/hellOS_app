@@ -21,6 +21,10 @@ public final class AvrControls {
             HeosAvrSoundControl::new
     );
 
+    private static final List<Function<String, QuickSelectNaming>> QUICK_SELECT_NAMING = List.of(
+            HeosAvrQuickSelectNaming::new
+    );
+
     /** Asks an implementation whether the device offers anything over it. */
     private interface Probe<T> {
         boolean offers(T control) throws IOException;
@@ -47,6 +51,16 @@ public final class AvrControls {
      */
     public static Optional<SoundControl> sound(String host) throws IOException {
         return first(host, SOUND, control -> !control.read().isEmpty());
+    }
+
+    /**
+     * Renaming of quick selects (showing, recalling and storing them is part of the HEOS protocol).
+     *
+     * @return empty if the device answers, but cannot rename quick selects
+     * @throws IOException if the device could not be reached at all, so it is unknown
+     */
+    public static Optional<QuickSelectNaming> quickSelectNaming(String host) throws IOException {
+        return first(host, QUICK_SELECT_NAMING, naming -> !naming.names().isEmpty());
     }
 
     private static <T> Optional<T> first(String host, List<Function<String, T>> candidates, Probe<T> probe)

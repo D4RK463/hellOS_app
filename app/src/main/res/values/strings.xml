@@ -142,4 +142,16 @@
     <string name="channel_surround_back_left">Surround back left</string>
     <string name="channel_surround_back_right">Surround back right</string>
     <string name="channel_surround_back">Surround back</string>
+    <string name="quick_select_title">Quick Selects</string>
+    <string name="quick_select_hint">Quick selects are stored in the AVR: the same ones you recall with the remote control. A quick select recalls the input, volume and sound mode stored in it. Tap one to recall it; use its menu to store the current setting in it or to rename it.</string>
+    <string name="quick_select_number">Quick Select %1$d</string>
+    <string name="quick_select_play">Recall</string>
+    <string name="quick_select_store">Store current setting</string>
+    <string name="quick_select_store_title">Store quick select?</string>
+    <string name="quick_select_store_message">The current input, volume and sound mode of %1$s are stored in “%2$s”. What it held before is overwritten.</string>
+    <string name="quick_select_store_confirm">Store</string>
+    <string name="quick_select_stored">Stored in “%1$s”</string>
+    <string name="quick_select_rename">Rename</string>
+    <string name="quick_select_rename_confirm">Rename</string>
+    <string name="quick_select_name">Name</string>
 </resources>

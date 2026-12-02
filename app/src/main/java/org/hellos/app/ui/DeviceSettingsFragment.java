@@ -2,10 +2,14 @@
 package org.hellos.app.ui;
 
 import android.os.Bundle;
+import android.text.InputFilter;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -14,6 +18,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -21,13 +26,18 @@ import org.hellos.app.HellosApplication;
 import org.hellos.app.R;
 import org.hellos.app.avr.Channel;
 import org.hellos.app.avr.DistanceUnit;
+import org.hellos.app.avr.QuickSelectNaming;
 import org.hellos.app.avr.SoundSettings;
 import org.hellos.app.avr.Speaker;
 import org.hellos.app.avr.SpeakerSetup;
 import org.hellos.app.avr.ValueRange;
+import org.hellos.app.databinding.DialogTextInputBinding;
 import org.hellos.app.databinding.FragmentDeviceSettingsBinding;
+import org.hellos.app.databinding.ItemQuickSelectBinding;
 import org.hellos.app.databinding.ItemSpeakerSettingBinding;
+import org.hellos.app.heos.HeosRepository;
 import org.hellos.model.PlayerInfo;
+import org.hellos.model.QuickSelect;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -40,9 +50,11 @@ import java.util.function.DoubleConsumer;
 
 /**
  * Settings of the selected device, opened from the menu of the toolbar: sound (night mode,
- * dialogue enhancement, bass boost) and speakers (level and distance of each speaker, test tone).
- * What the device offers is found out by {@link DeviceSettingsViewModel}; only those sections are
- * shown, devices without settings get a hint.
+ * dialogue enhancement, bass boost), quick selects (recall, store, rename) and speakers (level and
+ * distance of each speaker, test tone). What the device offers is found out by
+ * {@link DeviceSettingsViewModel}, the quick selects come from the HEOS protocol
+ * ({@link HeosRepository#quickSelects()}); only those sections are shown, devices without settings
+ * get a hint.
  */
 public final class DeviceSettingsFragment extends Fragment {
 
@@ -52,6 +64,13 @@ public final class DeviceSettingsFragment extends Fragment {
     @Nullable
     private FragmentDeviceSettingsBinding binding;
     private DeviceSettingsViewModel viewModel;
+    private HeosRepository repository;
+    /** Quick selects of the selected player, from the HEOS protocol. */
+    private List<QuickSelect> quickSelects = List.of();
+    /** What the quick select rows were built for, so they are only rebuilt on a change. */
+    @Nullable
+    private List<QuickSelect> builtQuickSelects;
+    private boolean builtCanRename;
     /** The rows of the speakers, in the order of the device. */
     private final Map<Channel, Row> rows = new LinkedHashMap<>();
     /** The highest level the dialogue buttons were built for; {@code -1} before they exist. */
@@ -80,6 +99,7 @@ public final class DeviceSettingsFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         viewModel = new ViewModelProvider(this).get(DeviceSettingsViewModel.class);
+        repository = HellosApplication.repository(requireContext());
         binding.retry.setOnClickListener(v -> viewModel.reload());
         // click, not checked-change: only the user's tap is sent, not the state put into the switch
         binding.nightMode.setOnClickListener(v -> viewModel.setNightMode(binding.nightMode.isChecked()));
@@ -91,7 +111,11 @@ public final class DeviceSettingsFragment extends Fragment {
         });
 
         var owner = getViewLifecycleOwner();
-        HellosApplication.repository(requireContext()).selectedPlayer().observe(owner, this::onPlayer);
+        repository.selectedPlayer().observe(owner, this::onPlayer);
+        repository.quickSelects().observe(owner, list -> {
+            quickSelects = list;
+            render(viewModel.state().getValue());
+        });
         viewModel.state().observe(owner, this::render);
         viewModel.errors().observe(owner, oneShot -> {
             String text = oneShot.take();
@@ -113,6 +137,7 @@ public final class DeviceSettingsFragment extends Fragment {
         super.onDestroyView();
         rows.clear();
         dialogueButtonsMax = -1;
+        builtQuickSelects = null;
         binding = null;
     }
 
@@ -123,8 +148,8 @@ public final class DeviceSettingsFragment extends Fragment {
 
     // ---- rendering -----------------------------------------------------------------------------
 
-    private void render(DeviceSettingsViewModel.State state) {
-        if (binding == null) {
+    private void render(@Nullable DeviceSettingsViewModel.State state) {
+        if (binding == null || state == null) {
             return;
         }
         boolean loading = state.status() == DeviceSettingsViewModel.Status.LOADING || state.pending() > 0;
@@ -132,7 +157,8 @@ public final class DeviceSettingsFragment extends Fragment {
         binding.retry.setVisibility(state.status() == DeviceSettingsViewModel.Status.FAILED ? View.VISIBLE : View.GONE);
         String message = switch (state.status()) {
             case LOADING, READY -> null;
-            case UNSUPPORTED -> getString(R.string.settings_unsupported);
+            // quick selects come from the HEOS protocol: with them, the device does have settings
+            case UNSUPPORTED -> quickSelects.isEmpty() ? getString(R.string.settings_unsupported) : null;
             case FAILED -> getString(R.string.settings_load_failed, state.error());
         };
         binding.message.setText(message);
@@ -142,6 +168,7 @@ public final class DeviceSettingsFragment extends Fragment {
         rendering = true;
         try {
             renderSound(ready ? state.sound() : null);
+            renderQuickSelects(ready && state.canRenameQuickSelects());
             renderSpeakers(ready ? state.speakers() : null);
         } finally {
             rendering = false;
@@ -195,6 +222,101 @@ public final class DeviceSettingsFragment extends Fragment {
             return getString(level == 1 ? R.string.settings_low : level == 2 ? R.string.settings_medium : R.string.settings_high);
         }
         return Integer.toString(level);
+    }
+
+    // ---- quick selects -------------------------------------------------------------------------
+
+    private void renderQuickSelects(boolean canRename) {
+        FragmentDeviceSettingsBinding b = binding;
+        b.quickSelectSection.setVisibility(quickSelects.isEmpty() ? View.GONE : View.VISIBLE);
+        if (quickSelects.equals(builtQuickSelects) && canRename == builtCanRename) {
+            return;
+        }
+        builtQuickSelects = quickSelects;
+        builtCanRename = canRename;
+        b.quickSelects.removeAllViews();
+        LayoutInflater inflater = getLayoutInflater();
+        for (QuickSelect quickSelect : quickSelects) {
+            ItemQuickSelectBinding item = ItemQuickSelectBinding.inflate(inflater, b.quickSelects, true);
+            item.name.setText(quickSelect.name());
+            item.number.setText(getString(R.string.quick_select_number, quickSelect.id()));
+            item.row.setOnClickListener(v -> repository.playQuickSelect(quickSelect));
+            item.more.setOnClickListener(v -> showQuickSelectMenu(v, quickSelect, canRename));
+        }
+    }
+
+    private void showQuickSelectMenu(View anchor, QuickSelect quickSelect, boolean canRename) {
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        menu.inflate(R.menu.menu_quick_select);
+        menu.getMenu().findItem(R.id.action_quick_select_rename).setVisible(canRename);
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_quick_select_play) {
+                repository.playQuickSelect(quickSelect);
+            } else if (id == R.id.action_quick_select_store) {
+                confirmStore(quickSelect);
+            } else if (id == R.id.action_quick_select_rename) {
+                showRename(quickSelect);
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    /** Storing overwrites what the quick select held, so it is confirmed first. */
+    private void confirmStore(QuickSelect quickSelect) {
+        PlayerInfo player = repository.selectedPlayer().getValue();
+        String playerName = player == null ? "" : player.name();
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.quick_select_store_title)
+                .setMessage(getString(R.string.quick_select_store_message, playerName, quickSelect.name()))
+                .setPositiveButton(R.string.quick_select_store_confirm, (dialog, which) -> repository.storeQuickSelect(quickSelect))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showRename(QuickSelect quickSelect) {
+        PlayerInfo player = repository.selectedPlayer().getValue();
+        if (player == null) {
+            return;
+        }
+        long playerId = player.playerId();
+        DialogTextInputBinding input = DialogTextInputBinding.inflate(getLayoutInflater());
+        input.layout.setHint(R.string.quick_select_name);
+        input.layout.setCounterEnabled(true);
+        input.layout.setCounterMaxLength(QuickSelectNaming.MAX_NAME_LENGTH);
+        input.text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(QuickSelectNaming.MAX_NAME_LENGTH)});
+        input.text.setText(quickSelect.name());
+        input.text.selectAll();
+        var dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.quick_select_rename)
+                .setView(input.getRoot())
+                .setPositiveButton(R.string.quick_select_rename_confirm, (d, which) -> rename(playerId, quickSelect, input))
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        input.text.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                rename(playerId, quickSelect, input);
+                dialog.dismiss();
+                return true;
+            }
+            return false;
+        });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+        input.text.requestFocus();
+    }
+
+    private void rename(long playerId, QuickSelect quickSelect, DialogTextInputBinding input) {
+        CharSequence text = input.text.getText();
+        String name = text == null ? "" : text.toString().strip();
+        if (name.isEmpty() || name.equals(quickSelect.name())) {
+            return;
+        }
+        viewModel.renameQuickSelect(quickSelect.id(), name,
+                stored -> repository.quickSelectRenamed(playerId, quickSelect.id(), stored));
     }
 
     // ---- speakers ------------------------------------------------------------------------------
