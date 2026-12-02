@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.hellos.app.avr;
 
-import org.w3c.dom.Document;
+import static org.hellos.app.avr.Xml.child;
+import static org.hellos.app.avr.Xml.number;
+import static org.hellos.app.avr.Xml.text;
+
 import org.w3c.dom.Element;
-import org.w3c.dom.NamedNodeMap;
-import org.w3c.dom.Node;
-import org.xml.sax.InputSource;
-import org.xml.sax.SAXException;
 
 import java.io.IOException;
-import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
 
 /**
  * Speaker settings of the original Denon HEOS AVR over its UPnP service (actions
@@ -148,7 +142,7 @@ public final class HeosAvrSpeakerControl implements SpeakerControl {
 
     /** The setup in a {@code SurroundSpeakerConfig} document. */
     static SpeakerSetup parse(String document) throws AvrException {
-        Element root = root(document);
+        Element root = Xml.root(document, ROOT);
         List<Speaker> speakers = new ArrayList<>();
         for (Slot slot : Slot.values()) {
             Element group = child(root, slot.group);
@@ -178,7 +172,7 @@ public final class HeosAvrSpeakerControl implements SpeakerControl {
      */
     static String groupUpdate(String document, Channel channel, String field, String value) throws AvrException {
         Slot slot = Slot.of(channel);
-        Element group = child(root(document), slot.group);
+        Element group = child(Xml.root(document, ROOT), slot.group);
         Element element = group == null ? null : child(group, slot.element);
         Element target = element == null ? null : child(element, field);
         if (target == null) {
@@ -186,73 +180,7 @@ public final class HeosAvrSpeakerControl implements SpeakerControl {
         }
         target.setTextContent(value);
         StringBuilder out = new StringBuilder("<").append(ROOT).append('>');
-        write(group, out);
+        Xml.write(group, out);
         return out.append("</").append(ROOT).append('>').toString();
-    }
-
-    private static Element root(String document) throws AvrException {
-        // the device never sends a DTD; refusing one keeps entity tricks out of the parser
-        if (document.contains("<!DOCTYPE") || document.contains("<!ENTITY")) {
-            throw new AvrException("Unexpected DTD in the speaker configuration");
-        }
-        try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setExpandEntityReferences(false);
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            Document parsed = builder.parse(new InputSource(new StringReader(document)));
-            Element root = parsed.getDocumentElement();
-            if (!ROOT.equals(root.getTagName())) {
-                throw new AvrException("Unexpected speaker configuration: " + root.getTagName());
-            }
-            return root;
-        } catch (ParserConfigurationException | SAXException | IOException e) {
-            throw new AvrException("Invalid speaker configuration: " + e.getMessage());
-        }
-    }
-
-    /** The first direct child element with this name (not a deeper one: Center contains Center). */
-    private static Element child(Element parent, String name) {
-        for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
-            if (node instanceof Element element && name.equals(element.getTagName())) {
-                return element;
-            }
-        }
-        return null;
-    }
-
-    private static String text(Element element) {
-        return element == null ? null : element.getTextContent().trim();
-    }
-
-    private static Integer number(Element element) {
-        String text = text(element);
-        if (text == null) {
-            return null;
-        }
-        try {
-            return Integer.parseInt(text);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    /** Writes an element as the device sends it: no declaration, no whitespace, no self-closing tags. */
-    private static void write(Node node, StringBuilder out) {
-        if (node instanceof Element element) {
-            out.append('<').append(element.getTagName());
-            NamedNodeMap attributes = element.getAttributes();
-            for (int i = 0; i < attributes.getLength(); i++) {
-                Node attribute = attributes.item(i);
-                out.append(' ').append(attribute.getNodeName()).append("=\"")
-                        .append(ActClient.escape(attribute.getNodeValue()).replace("\"", "&quot;")).append('"');
-            }
-            out.append('>');
-            for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
-                write(child, out);
-            }
-            out.append("</").append(element.getTagName()).append('>');
-        } else if (node.getNodeType() == Node.TEXT_NODE || node.getNodeType() == Node.CDATA_SECTION_NODE) {
-            out.append(ActClient.escape(node.getNodeValue()));
-        }
     }
 }

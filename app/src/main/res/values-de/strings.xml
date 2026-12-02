@@ -108,9 +108,18 @@
     <string name="radio_favorite_removed">Aus Favoriten entfernt: %1$s</string>
 
     <string name="menu_device_settings">Geräteeinstellungen</string>
+    <string name="settings_sound_title">Klang</string>
+    <string name="settings_night_mode">Nachtmodus</string>
+    <string name="settings_night_mode_hint">Verringert den Unterschied zwischen lauten und leisen Stellen, z. B. für das Fernsehen in der Nacht.</string>
+    <string name="settings_dialogue">Dialoganhebung</string>
+    <string name="settings_bass_boost">Bass Boost</string>
+    <string name="settings_off">Aus</string>
+    <string name="settings_low">Niedrig</string>
+    <string name="settings_medium">Mittel</string>
+    <string name="settings_high">Hoch</string>
     <string name="settings_speakers_title">Lautsprecher</string>
     <string name="settings_speakers_hint">Pegel und Abstand jedes Lautsprechers, sofort im AVR gespeichert. Der Testton spielt immer nur auf einem Lautsprecher; vergleiche die Lautsprecher von deinem Hörplatz aus und passe die Pegel an, bis alle gleich laut klingen. Der Ton stoppt, wenn du diese Seite verlässt.</string>
-    <string name="settings_unsupported">Dieses Gerät hat keine Lautsprecher-Einstellungen, die die App ändern kann. Unterstützt wird der Denon HEOS AVR.</string>
+    <string name="settings_unsupported">Dieses Gerät hat keine Einstellungen, die die App ändern kann. Unterstützt wird der Denon HEOS AVR.</string>
     <string name="settings_load_failed">Die Einstellungen konnten nicht gelesen werden: %1$s</string>
     <string name="settings_error">Die Einstellung konnte nicht geändert werden: %1$s</string>
     <string name="settings_test_tone">Testton</string>

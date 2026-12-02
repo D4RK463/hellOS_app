@@ -10,22 +10,25 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import org.hellos.app.avr.AvrControls;
 import org.hellos.app.avr.Channel;
+import org.hellos.app.avr.SoundControl;
+import org.hellos.app.avr.SoundSettings;
 import org.hellos.app.avr.SpeakerControl;
-import org.hellos.app.avr.SpeakerControls;
 import org.hellos.app.avr.SpeakerSetup;
 import org.hellos.app.heos.OneShot;
 
 import java.io.IOException;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 /**
- * State of the device settings screen: which {@link SpeakerControl} the selected device has, and
- * its speakers. All calls to the device run one after another on an own thread; public methods
- * are called on the main thread.
+ * State of the device settings screen: which settings the selected device offers (sound,
+ * speakers) and their values. All calls to the device run one after another on an own thread;
+ * public methods are called on the main thread.
  */
 public final class DeviceSettingsViewModel extends ViewModel {
 
@@ -34,27 +37,34 @@ public final class DeviceSettingsViewModel extends ViewModel {
     enum Status { LOADING, READY, UNSUPPORTED, FAILED }
 
     /**
-     * @param status  what the screen shows
-     * @param setup   the speakers; only for {@link Status#READY}
-     * @param pending number of changes not answered by the device yet
-     * @param error   why loading failed; only for {@link Status#FAILED}
+     * @param status   what the screen shows
+     * @param sound    the sound settings; {@code null} if the device has none
+     * @param speakers the speakers; {@code null} if the device has no speaker settings
+     * @param pending  number of changes not answered by the device yet
+     * @param error    why loading failed; only for {@link Status#FAILED}
      */
-    record State(Status status, @Nullable SpeakerSetup setup, int pending, @Nullable String error) {
+    record State(Status status, @Nullable SoundSettings sound, @Nullable SpeakerSetup speakers,
+                 int pending, @Nullable String error) {
 
-        static final State LOADING = new State(Status.LOADING, null, 0, null);
+        static final State LOADING = new State(Status.LOADING, null, null, 0, null);
+        static final State UNSUPPORTED = new State(Status.UNSUPPORTED, null, null, 0, null);
 
-        State withSetup(SpeakerSetup value, int pendingValue) {
-            return new State(Status.READY, value, pendingValue, null);
+        State withSound(SoundSettings value) {
+            return new State(status, value, speakers, pending, error);
+        }
+
+        State withSpeakers(SpeakerSetup value) {
+            return new State(status, sound, value, pending, error);
         }
 
         State withPending(int value) {
-            return new State(status, setup, value, error);
+            return new State(status, sound, speakers, value, error);
         }
     }
 
-    /** A change of one speaker, run on the device thread. */
-    private interface Change {
-        SpeakerSetup apply(SpeakerControl control) throws IOException;
+    /** A change on the device thread; returns the new value of what it changed. */
+    private interface Change<C, T> {
+        T apply(C control) throws IOException;
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -66,9 +76,11 @@ public final class DeviceSettingsViewModel extends ViewModel {
     private final MutableLiveData<State> state = new MutableLiveData<>(State.LOADING);
     private final MutableLiveData<OneShot<String>> errors = new MutableLiveData<>();
 
-    /** Only used on {@link #io}: the control of the current device, {@code null} if it has none. */
+    /** Only used on {@link #io}: the controls of the current device, {@code null} if it has none. */
     @Nullable
-    private SpeakerControl control;
+    private SpeakerControl speakerControl;
+    @Nullable
+    private SoundControl soundControl;
 
     /** The device shown, main thread. */
     @Nullable
@@ -95,25 +107,28 @@ public final class DeviceSettingsViewModel extends ViewModel {
         host = newHost;
         int gen = ++generation;
         pending = 0;
-        state.setValue(newHost == null ? new State(Status.UNSUPPORTED, null, 0, null) : State.LOADING);
+        state.setValue(newHost == null ? State.UNSUPPORTED : State.LOADING);
         io.execute(() -> {
             silence();
-            control = null;
+            speakerControl = null;
+            soundControl = null;
             if (newHost == null) {
                 return;
             }
             State result;
             try {
-                Optional<SpeakerControl> found = SpeakerControls.detect(newHost);
-                if (found.isPresent()) {
-                    control = found.get();
-                    result = new State(Status.READY, control.read(), 0, null);
-                } else {
-                    result = new State(Status.UNSUPPORTED, null, 0, null);
-                }
+                speakerControl = AvrControls.speakers(newHost).orElse(null);
+                soundControl = AvrControls.sound(newHost).orElse(null);
+                SpeakerSetup speakers = speakerControl == null ? null : speakerControl.read();
+                SoundSettings sound = soundControl == null ? null : soundControl.read();
+                result = speakers == null && sound == null
+                        ? State.UNSUPPORTED
+                        : new State(Status.READY, sound, speakers, 0, null);
             } catch (IOException | RuntimeException e) {
-                Log.d(TAG, "No speaker settings from " + newHost + ": " + e);
-                result = new State(Status.FAILED, null, 0, message(e));
+                Log.d(TAG, "No settings from " + newHost + ": " + e);
+                speakerControl = null;
+                soundControl = null;
+                result = new State(Status.FAILED, null, null, 0, message(e));
             }
             State value = result;
             main.post(() -> {
@@ -131,36 +146,69 @@ public final class DeviceSettingsViewModel extends ViewModel {
         load(current);
     }
 
+    // ---- sound ---------------------------------------------------------------------------------
+
+    void setNightMode(boolean on) {
+        sound(control -> control.setNightMode(on));
+    }
+
+    void setDialogueEnhancement(int level) {
+        sound(control -> control.setDialogueEnhancement(level));
+    }
+
+    void setBassBoost(boolean on) {
+        sound(control -> control.setBassBoost(on));
+    }
+
+    private void sound(Change<SoundControl, SoundSettings> change) {
+        run(() -> soundControl, change, State::withSound);
+    }
+
+    // ---- speakers ------------------------------------------------------------------------------
+
     void setLevel(Channel channel, double levelDb) {
-        run(control -> control.setLevel(channel, levelDb));
+        speakers(control -> control.setLevel(channel, levelDb));
     }
 
     void setDistance(Channel channel, double distance) {
-        run(control -> control.setDistance(channel, distance));
+        speakers(control -> control.setDistance(channel, distance));
     }
 
     /** Plays the test tone on this speaker, or stops it if it already plays there. */
     void toggleTestTone(Channel channel) {
-        SpeakerSetup setup = currentSetup();
+        SpeakerSetup setup = currentSpeakers();
         boolean playing = setup != null && setup.testToneChannel().filter(c -> c == channel).isPresent();
-        run(control -> control.setTestTone(playing ? null : channel));
+        speakers(control -> control.setTestTone(playing ? null : channel));
     }
 
     /** Stops the test tone, e.g. when the screen is left. */
     void stopTestTone() {
-        SpeakerSetup setup = currentSetup();
+        SpeakerSetup setup = currentSpeakers();
         if (setup != null && setup.testToneChannel().isPresent()) {
-            run(control -> control.setTestTone(null));
+            speakers(control -> control.setTestTone(null));
         }
     }
 
-    @Nullable
-    private SpeakerSetup currentSetup() {
-        State current = state.getValue();
-        return current == null ? null : current.setup();
+    private void speakers(Change<SpeakerControl, SpeakerSetup> change) {
+        run(() -> speakerControl, change, State::withSpeakers);
     }
 
-    private void run(Change change) {
+    @Nullable
+    private SpeakerSetup currentSpeakers() {
+        State current = state.getValue();
+        return current == null ? null : current.speakers();
+    }
+
+    // ---- running changes -----------------------------------------------------------------------
+
+    /**
+     * Runs a change on the device thread and puts its result into the state.
+     *
+     * @param control the control to use, read on the device thread
+     * @param merge   puts the result into the state
+     */
+    private <C, T> void run(Supplier<C> control, Change<C, T> change,
+                            BiFunction<State, T, State> merge) {
         State current = state.getValue();
         if (current == null || current.status() != Status.READY) {
             return;
@@ -169,26 +217,26 @@ public final class DeviceSettingsViewModel extends ViewModel {
         pending++;
         state.setValue(current.withPending(pending));
         io.execute(() -> {
-            SpeakerControl target = control;
-            SpeakerSetup after = null;
+            C target = control.get();
+            T after = null;
             String error = null;
             if (target != null) {
                 try {
                     after = change.apply(target);
                 } catch (IOException | RuntimeException e) {
-                    Log.w(TAG, "Changing the speaker settings of " + target.host() + " failed", e);
+                    Log.w(TAG, "Changing a setting failed", e);
                     error = message(e);
                 }
             }
-            SpeakerSetup result = after;
+            T result = after;
             String failure = error;
             main.post(() -> {
                 if (gen != generation) {
                     return;
                 }
                 pending = Math.max(0, pending - 1);
-                State now = Objects.requireNonNull(state.getValue());
-                state.setValue(result != null ? now.withSetup(result, pending) : now.withPending(pending));
+                State now = Objects.requireNonNull(state.getValue()).withPending(pending);
+                state.setValue(result != null ? merge.apply(now, result) : now);
                 if (failure != null) {
                     errors.setValue(new OneShot<>(failure));
                 }
@@ -196,9 +244,9 @@ public final class DeviceSettingsViewModel extends ViewModel {
         });
     }
 
-    /** Only on {@link #io}: stops a test tone of the current control before it is replaced. */
+    /** Only on {@link #io}: stops a test tone of the current device before it is replaced. */
     private void silence() {
-        SpeakerControl old = control;
+        SpeakerControl old = speakerControl;
         if (old == null) {
             return;
         }

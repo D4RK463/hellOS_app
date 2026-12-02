@@ -8,7 +8,7 @@ Features that are not part of the first version (MVP) of the hellOS app.
 
 Sound mode and speaker settings work for the original HEOS AVR (UPnP, see README). Newer AVR-X
 models use Telnet (port 23) or HTTP instead. For the speakers, a Telnet implementation of
-`SpeakerControl` is added to `SpeakerControls`; the settings screen needs no change. Channel levels
+`SpeakerControl` and `SoundControl` is added to `AvrControls`; the settings screen needs no change. Channel levels
 are documented in the Telnet protocol (`CV`, steps of 0.5 dB); distances and the test tone depend on
 the model and need to be checked.
 
@@ -16,8 +16,8 @@ the model and need to be checked.
 
 The UPnP service of the HEOS AVR offers more, as sections of the device settings screen:
 
-- Sound: night mode, dialogue enhancement, bass boost, tilt, lip sync (`GetTvConfig`,
-  `GetAudioConfig`), crossover and subwoofer (`GetSurroundSpeakerConfig`)
+- Sound: tilt (`GetAudioConfig`; range unknown, negative values come back as unsigned 32-bit
+  numbers), crossover and subwoofer (`GetSurroundSpeakerConfig`)
 - Quick selects: names, recall, store (`GetQuickSelectNames`, `RecallQuickSelect`,
   `StoreQuickSelect`)
 - Device: maximum volume (`VolumeLimit`), LED brightness, touch controls, Bluetooth, firmware

@@ -110,9 +110,18 @@
     <string name="radio_favorite_removed">Removed from favorites: %1$s</string>
 
     <string name="menu_device_settings">Device settings</string>
+    <string name="settings_sound_title">Sound</string>
+    <string name="settings_night_mode">Night mode</string>
+    <string name="settings_night_mode_hint">Reduces the difference between loud and quiet passages, e.g. for watching at night.</string>
+    <string name="settings_dialogue">Dialogue enhancement</string>
+    <string name="settings_bass_boost">Bass boost</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_low">Low</string>
+    <string name="settings_medium">Medium</string>
+    <string name="settings_high">High</string>
     <string name="settings_speakers_title">Speakers</string>
     <string name="settings_speakers_hint">Level and distance of each speaker, stored in the AVR right away. The test tone plays on one speaker at a time; compare the speakers from your listening position and adjust their levels until they sound equally loud. The tone stops when you leave this screen.</string>
-    <string name="settings_unsupported">This device has no speaker settings the app can change. Speaker settings are supported for the Denon HEOS AVR.</string>
+    <string name="settings_unsupported">This device has no settings the app can change. Supported is the Denon HEOS AVR.</string>
     <string name="settings_load_failed">Could not read the settings: %1$s</string>
     <string name="settings_error">Could not change the setting: %1$s</string>
     <string name="settings_test_tone">Test tone</string>

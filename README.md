@@ -32,8 +32,8 @@ protocol.
 - **Sound mode (HEOS AVR):** shows the sound mode of the original Denon HEOS AVR (Direct, Stereo,
   Dolby Pro Logic, DTS Neo:6, …) in the Now playing tab and lets you change it. Only the modes the
   AVR reports are offered. The AVR keeps one mode per input.
-- **Device settings (HEOS AVR):** in the menu of the toolbar. Level (−12 to +12 dB) and distance of
-  each active speaker, and a test tone that plays on one speaker at a time to match the levels from
+- **Device settings (HEOS AVR):** in the menu of the toolbar. Night mode, dialogue enhancement
+  (off, low, medium, high) and bass boost. Level (−12 to +12 dB) and distance of each active speaker, and a test tone that plays on one speaker at a time to match the levels from
   the listening position. The tone stops when the screen is left.
 - **Live updates:** changes made on the device, with the remote or in another app appear
   immediately.
@@ -61,7 +61,7 @@ The app controls the devices while it is open. It does not keep a connection in 
 
 ### Planned
 
-- Sound mode and speaker settings of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
+- Sound mode, sound and speaker settings of newer Denon/Marantz AVRs (AVR-X models, Telnet/HTTP control)
 - Online radio: entering stream URLs by hand, sorting favorites
 - Quick selects of AVRs, reordering the queue, and more
 
@@ -96,8 +96,21 @@ The speakers use the same UPnP service (actions `GetSurroundSpeakerConfig` /
 - The AVR stores any value it gets, also out of range ones. The app keeps levels within −12 to
   +12 dB and distances within 0 to 60 ft (about 18 m).
 
-The UI only knows the protocol-neutral interface `SpeakerControl`; `SpeakerControls.detect` picks
-the implementation a device answers to. Newer AVRs (Telnet) get their own implementation there.
+### Sound settings of the HEOS AVR
+
+- Night mode and dialogue enhancement are part of `GetTvConfig` / `SetTvConfig`, e.g.
+  `<nightMode>0<level>0</level><enabled>1</enabled></nightMode>`: `level` is the setting (0 = off),
+  `enabled` says whether the AVR offers it. Night mode knows 0 and 1, dialogue enhancement 0 to 3.
+- `SetTvConfig` rejects the whole configuration, but accepts a single setting. With `<enabled>` in
+  it, switching off is ignored, so the app sends only the value and `level`.
+- Bass boost is `bassBoost` (0 or 1) in the audio configuration, changed like the sound mode.
+- Not offered: `tilt` (range unknown) and `audioDelay` / `syncMode`, which belong to sending the TV
+  sound to other HEOS devices (TV Sound Grouping), not to lip sync. `hdmiVolume` is a status value:
+  it cannot be set and the AVR computes it anew after a change of the TV configuration.
+
+The UI only knows the protocol-neutral interfaces `SoundControl` and `SpeakerControl`;
+`AvrControls` picks the implementation a device answers to. Newer AVRs (Telnet) get their own
+implementations there.
 
 ### Permissions
 
@@ -187,7 +200,7 @@ name and, if needed, the Jackson version in `app/build.gradle.kts` and
 | Path | Content |
 |---|---|
 | `app/src/main/java/org/hellos/app/heos` | Connection to the HEOS system (`HeosRepository`), discovery, settings |
-| `app/src/main/java/org/hellos/app/avr` | Sound mode and speaker settings of the HEOS AVR over UPnP (plain Java, no Android dependencies) |
+| `app/src/main/java/org/hellos/app/avr` | Sound mode, sound and speaker settings of the HEOS AVR over UPnP (plain Java, no Android dependencies) |
 | `app/src/main/java/org/hellos/app/ui` | Activity, the screens (fragments) and the volume/input bar |
 | `app/src/main/res` | Layouts, icons, texts (`values` English, `values-de` German) |
 | `app/libs` | hellOS library jar |

@@ -8,7 +8,7 @@ import java.io.IOException;
  *
  * <p>One implementation per control protocol: {@link HeosAvrSpeakerControl} for the original HEOS
  * AVR (UPnP). Newer Denon/Marantz AVRs (Telnet, port 23) get their own implementation, which is
- * then tried by {@link SpeakerControls#detect}; the UI only knows this interface.
+ * then tried by {@link AvrControls#speakers}; the UI only knows this interface.
  *
  * <p>Every method is a blocking network call; call it off the main thread. Values outside the
  * {@linkplain SpeakerSetup#level() allowed ranges} are brought into range before they are sent,

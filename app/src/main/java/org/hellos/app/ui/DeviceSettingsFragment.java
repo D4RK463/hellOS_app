@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -12,6 +13,7 @@ import androidx.annotation.StringRes;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -19,6 +21,7 @@ import org.hellos.app.HellosApplication;
 import org.hellos.app.R;
 import org.hellos.app.avr.Channel;
 import org.hellos.app.avr.DistanceUnit;
+import org.hellos.app.avr.SoundSettings;
 import org.hellos.app.avr.Speaker;
 import org.hellos.app.avr.SpeakerSetup;
 import org.hellos.app.avr.ValueRange;
@@ -36,17 +39,25 @@ import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 
 /**
- * Settings of the selected device, opened from the menu of the toolbar. For now the speakers of
- * an AVR: level and distance of each speaker, and the test tone. What the device offers is found
- * out by {@link DeviceSettingsViewModel}; devices without settings get a hint.
+ * Settings of the selected device, opened from the menu of the toolbar: sound (night mode,
+ * dialogue enhancement, bass boost) and speakers (level and distance of each speaker, test tone).
+ * What the device offers is found out by {@link DeviceSettingsViewModel}; only those sections are
+ * shown, devices without settings get a hint.
  */
 public final class DeviceSettingsFragment extends Fragment {
+
+    /** Ids of the dialogue enhancement buttons: base + level. */
+    private static final int DIALOGUE_ID_BASE = 0x5eed0;
 
     @Nullable
     private FragmentDeviceSettingsBinding binding;
     private DeviceSettingsViewModel viewModel;
     /** The rows of the speakers, in the order of the device. */
     private final Map<Channel, Row> rows = new LinkedHashMap<>();
+    /** The highest level the dialogue buttons were built for; {@code -1} before they exist. */
+    private int dialogueButtonsMax = -1;
+    /** True while the state is put into the views, so their listeners do not send it back. */
+    private boolean rendering;
 
     /** The views of one speaker. */
     private static final class Row {
@@ -70,6 +81,14 @@ public final class DeviceSettingsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         viewModel = new ViewModelProvider(this).get(DeviceSettingsViewModel.class);
         binding.retry.setOnClickListener(v -> viewModel.reload());
+        // click, not checked-change: only the user's tap is sent, not the state put into the switch
+        binding.nightMode.setOnClickListener(v -> viewModel.setNightMode(binding.nightMode.isChecked()));
+        binding.bassBoost.setOnClickListener(v -> viewModel.setBassBoost(binding.bassBoost.isChecked()));
+        binding.dialogue.addOnButtonCheckedListener((group, buttonId, isChecked) -> {
+            if (isChecked && !rendering) {
+                viewModel.setDialogueEnhancement(buttonId - DIALOGUE_ID_BASE);
+            }
+        });
 
         var owner = getViewLifecycleOwner();
         HellosApplication.repository(requireContext()).selectedPlayer().observe(owner, this::onPlayer);
@@ -93,6 +112,7 @@ public final class DeviceSettingsFragment extends Fragment {
     public void onDestroyView() {
         super.onDestroyView();
         rows.clear();
+        dialogueButtonsMax = -1;
         binding = null;
     }
 
@@ -118,14 +138,74 @@ public final class DeviceSettingsFragment extends Fragment {
         binding.message.setText(message);
         binding.message.setVisibility(message == null ? View.GONE : View.VISIBLE);
 
-        SpeakerSetup setup = state.setup();
-        if (setup == null || state.status() != DeviceSettingsViewModel.Status.READY) {
-            binding.speakers.removeAllViews();
-            rows.clear();
-            binding.speakersHint.setVisibility(View.GONE);
+        boolean ready = state.status() == DeviceSettingsViewModel.Status.READY;
+        rendering = true;
+        try {
+            renderSound(ready ? state.sound() : null);
+            renderSpeakers(ready ? state.speakers() : null);
+        } finally {
+            rendering = false;
+        }
+    }
+
+    // ---- sound ---------------------------------------------------------------------------------
+
+    private void renderSound(@Nullable SoundSettings sound) {
+        FragmentDeviceSettingsBinding b = binding;
+        b.soundSection.setVisibility(sound == null || sound.isEmpty() ? View.GONE : View.VISIBLE);
+        if (sound == null) {
             return;
         }
-        binding.speakersHint.setVisibility(View.VISIBLE);
+        b.nightMode.setVisibility(sound.nightMode().isPresent() ? View.VISIBLE : View.GONE);
+        b.nightModeHint.setVisibility(sound.nightMode().isPresent() ? View.VISIBLE : View.GONE);
+        b.nightMode.setChecked(sound.nightMode().orElse(false));
+
+        boolean dialogue = sound.dialogueEnhancement().isPresent();
+        b.dialogueLabel.setVisibility(dialogue ? View.VISIBLE : View.GONE);
+        b.dialogue.setVisibility(dialogue ? View.VISIBLE : View.GONE);
+        if (dialogue) {
+            if (dialogueButtonsMax != sound.dialogueEnhancementMax()) {
+                buildDialogueButtons(sound.dialogueEnhancementMax());
+            }
+            b.dialogue.check(DIALOGUE_ID_BASE + sound.dialogueEnhancement().getAsInt());
+        }
+
+        b.bassBoost.setVisibility(sound.bassBoost().isPresent() ? View.VISIBLE : View.GONE);
+        b.bassBoost.setChecked(sound.bassBoost().orElse(false));
+    }
+
+    private void buildDialogueButtons(int max) {
+        FragmentDeviceSettingsBinding b = binding;
+        b.dialogue.removeAllViews();
+        for (int level = 0; level <= max; level++) {
+            MaterialButton button = new MaterialButton(requireContext(), null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            button.setId(DIALOGUE_ID_BASE + level);
+            button.setText(dialogueLabel(level, max));
+            b.dialogue.addView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        dialogueButtonsMax = max;
+    }
+
+    private String dialogueLabel(int level, int max) {
+        if (level == 0) {
+            return getString(R.string.settings_off);
+        }
+        if (max == 3) {
+            return getString(level == 1 ? R.string.settings_low : level == 2 ? R.string.settings_medium : R.string.settings_high);
+        }
+        return Integer.toString(level);
+    }
+
+    // ---- speakers ------------------------------------------------------------------------------
+
+    private void renderSpeakers(@Nullable SpeakerSetup setup) {
+        binding.speakersSection.setVisibility(setup == null ? View.GONE : View.VISIBLE);
+        if (setup == null) {
+            binding.speakers.removeAllViews();
+            rows.clear();
+            return;
+        }
         List<Channel> channels = new ArrayList<>();
         for (Speaker speaker : setup.speakers()) {
             channels.add(speaker.channel());
