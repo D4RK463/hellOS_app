@@ -17,6 +17,8 @@ import org.hellos.HeosSystem;
 import org.hellos.Player;
 import org.hellos.app.R;
 import org.hellos.app.avr.AudioConfig;
+import org.hellos.app.avr.AvrControls;
+import org.hellos.app.avr.DeviceControl;
 import org.hellos.app.avr.AvrAudioClient;
 import org.hellos.app.avr.SoundModeNames;
 import org.hellos.app.radio.Station;
@@ -92,6 +94,12 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     private AvrAudioClient avrClient;
     /** Incremented on every sound mode request, so only the newest answer is shown. */
     private int soundModeRequest;
+    /**
+     * Highest volume the app sets on the selected player: the volume limit of the AVR (see
+     * {@link #refreshVolumeLimit}), 100 for other players. The AVR stores the limit but does not
+     * apply it to the HEOS protocol, so the app keeps to it itself.
+     */
+    private int volumeLimit = 100;
 
     @Nullable
     private HeosSystem heos;
@@ -372,6 +380,7 @@ public final class HeosRepository implements DefaultLifecycleObserver {
         refreshQueue();
         refreshSoundMode(null);
         refreshQuickSelects();
+        refreshVolumeLimit();
     }
 
     private void refreshNowPlaying() {
@@ -400,6 +409,7 @@ public final class HeosRepository implements DefaultLifecycleObserver {
                 queue.setValue(List.of());
                 soundMode.setValue(null);
                 quickSelects.setValue(List.of());
+                volumeLimit = 100;
                 refreshSelectedPlayer();
                 return;
             }
@@ -454,7 +464,7 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     public void setVolume(int level) {
         Player player = player();
         if (player != null) {
-            run(player.setVolume(Math.max(0, Math.min(100, level))));
+            run(player.setVolume(Math.max(0, Math.min(volumeLimit, level))));
         }
     }
 
@@ -471,8 +481,52 @@ public final class HeosRepository implements DefaultLifecycleObserver {
         if (player == null || !isConnected()) {
             return false;
         }
+        if (up) {
+            int current = Objects.requireNonNullElse(volume.getValue(), new Volume(0, false)).level();
+            if (current + VOLUME_KEY_STEP > volumeLimit) {
+                // not above the limit; a volume above it (e.g. set with the remote) is left as it is
+                if (current < volumeLimit) {
+                    run(player.setVolume(volumeLimit));
+                }
+                return true;
+            }
+        }
         run(up ? player.volumeUp(VOLUME_KEY_STEP) : player.volumeDown(VOLUME_KEY_STEP));
         return true;
+    }
+
+    // ---- volume limit (HEOS AVR, over its UPnP service) ----------------------------------------
+
+    /** Reads the volume limit of the selected player; players without one keep 100. */
+    private void refreshVolumeLimit() {
+        PlayerInfo selected = selectedPlayer.getValue();
+        String host = selected == null ? null : selected.ipAddress().filter(ip -> !ip.isBlank()).orElse(null);
+        if (host == null) {
+            volumeLimit = 100;
+            return;
+        }
+        long playerId = selected.playerId();
+        int gen = generation;
+        avrIo.execute(() -> {
+            int limit = 100;
+            try {
+                Optional<DeviceControl> control = AvrControls.device(host);
+                if (control.isPresent()) {
+                    limit = control.get().read().volumeLimit().orElse(100);
+                }
+            } catch (IOException | RuntimeException e) {
+                Log.d(TAG, "No volume limit from " + host + ": " + e);
+            }
+            int value = limit;
+            onMain(gen, () -> volumeLimitChanged(playerId, value));
+        });
+    }
+
+    /** Called when the volume limit of a player is known or was changed in the device settings. */
+    public void volumeLimitChanged(long playerId, int limit) {
+        if (selectedId() == playerId) {
+            volumeLimit = Math.max(0, Math.min(100, limit));
+        }
     }
 
     // ---- queue ---------------------------------------------------------------------------------

@@ -25,6 +25,10 @@ public final class AvrControls {
             HeosAvrQuickSelectNaming::new
     );
 
+    private static final List<Function<String, DeviceControl>> DEVICE = List.of(
+            HeosAvrDeviceControl::new
+    );
+
     /** Asks an implementation whether the device offers anything over it. */
     private interface Probe<T> {
         boolean offers(T control) throws IOException;
@@ -61,6 +65,17 @@ public final class AvrControls {
      */
     public static Optional<QuickSelectNaming> quickSelectNaming(String host) throws IOException {
         return first(host, QUICK_SELECT_NAMING, naming -> !naming.names().isEmpty());
+    }
+
+    /**
+     * General device settings (volume limit): the first implementation the device answers with at
+     * least one setting.
+     *
+     * @return empty if the device answers, but offers none of them
+     * @throws IOException if the device could not be reached at all, so it is unknown
+     */
+    public static Optional<DeviceControl> device(String host) throws IOException {
+        return first(host, DEVICE, control -> !control.read().isEmpty());
     }
 
     private static <T> Optional<T> first(String host, List<Function<String, T>> candidates, Probe<T> probe)

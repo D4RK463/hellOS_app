@@ -39,6 +39,9 @@ protocol.
   in one, store the current setting in it, rename it (renaming: HEOS AVR). They are stored in the
   AVR: the same quick selects the remote control recalls, so storing or renaming one in the app
   changes it for the remote control too.
+- **Maximum volume and status light (HEOS AVR):** in the device settings. The app does not set the
+  AVR louder than the maximum volume, also not with the volume keys of the phone. The brightness of
+  the status light goes from off to 100 %.
 - **Live updates:** changes made on the device, with the remote or in another app appear
   immediately.
 - English and German user interface.
@@ -124,9 +127,25 @@ it works with every AVR that has them. Renaming is not: the HEOS AVR renames the
 characters). The HEOS protocol reports a new name after about 3 seconds, so the app shows it
 right away itself.
 
-The UI only knows the protocol-neutral interfaces `SoundControl`, `SpeakerControl` and
-`QuickSelectNaming`; `AvrControls` picks the implementation a device answers to. Newer AVRs
-(Telnet) get their own implementations there.
+### Maximum volume
+
+`GetVolumeLimit` / `SetVolumeLimit` store the limit (100 = none) in the AVR, like the HEOS app.
+The AVR does not apply it to the HEOS protocol: with a limit of 31, `player/set_volume` to 35 still
+sets 35. The app therefore keeps to the limit itself (volume slider and volume keys). The AVR does
+not check the value either: 101 becomes 100, but 150 becomes 0, which would keep it silent. The app
+only sets 10 to 100.
+
+### Status light
+
+`GetLEDConfig` / `SetLEDConfig` hold one `led` per light. The status light is
+`<led><name>NETWORK</name><brightness>27</brightness></led>`, 0 = off up to 100 ("Status Light" in
+the HEOS app). A document with only this `led` changes only it. The other `led` (`TOUCH`, with
+`enable`) is not offered yet: the manual does not say whether it locks the touch controls or only
+switches their light.
+
+The UI only knows the protocol-neutral interfaces `SoundControl`, `SpeakerControl`,
+`DeviceControl` and `QuickSelectNaming`; `AvrControls` picks the implementation a device answers
+to. Newer AVRs (Telnet) get their own implementations there.
 
 ### Permissions
 

@@ -154,4 +154,10 @@
     <string name="quick_select_rename">Rename</string>
     <string name="quick_select_rename_confirm">Rename</string>
     <string name="quick_select_name">Name</string>
+    <string name="settings_device_title">Device</string>
+    <string name="settings_volume_limit">Maximum volume</string>
+    <string name="settings_volume_limit_none">No limit</string>
+    <string name="settings_volume_limit_hint">The app does not set this AVR louder, also not with the volume keys of the phone. The limit is stored in the AVR like in the HEOS app, but the AVR does not apply it to volume changes from other apps.</string>
+    <string name="settings_status_light">Status light</string>
+    <string name="settings_percent">%1$d %%</string>
 </resources>

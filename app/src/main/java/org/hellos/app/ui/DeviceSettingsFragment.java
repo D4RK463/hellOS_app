@@ -25,6 +25,7 @@ import com.google.android.material.snackbar.Snackbar;
 import org.hellos.app.HellosApplication;
 import org.hellos.app.R;
 import org.hellos.app.avr.Channel;
+import org.hellos.app.avr.DeviceSettings;
 import org.hellos.app.avr.DistanceUnit;
 import org.hellos.app.avr.QuickSelectNaming;
 import org.hellos.app.avr.SoundSettings;
@@ -71,6 +72,14 @@ public final class DeviceSettingsFragment extends Fragment {
     @Nullable
     private List<QuickSelect> builtQuickSelects;
     private boolean builtCanRename;
+    /** True while the finger is on the volume limit slider. */
+    private boolean volumeLimitTracking;
+    private boolean statusLightTracking;
+    @Nullable
+    private ValueRange statusLightRange;
+    /** The range the volume limit slider was configured for. */
+    @Nullable
+    private ValueRange volumeLimitRange;
     /** The rows of the speakers, in the order of the device. */
     private final Map<Channel, Row> rows = new LinkedHashMap<>();
     /** The highest level the dialogue buttons were built for; {@code -1} before they exist. */
@@ -117,6 +126,12 @@ public final class DeviceSettingsFragment extends Fragment {
             render(viewModel.state().getValue());
         });
         viewModel.state().observe(owner, this::render);
+        binding.volumeLimit.setLabelFormatter(value -> Integer.toString(Math.round(value)));
+        listen(binding.volumeLimit, tracking -> volumeLimitTracking = tracking, () -> volumeLimitTracking,
+                value -> setVolumeLimit((int) Math.round(value)));
+        binding.statusLight.setLabelFormatter(this::formatStatusLight);
+        listen(binding.statusLight, tracking -> statusLightTracking = tracking, () -> statusLightTracking,
+                value -> viewModel.setStatusLight((int) Math.round(value)));
         viewModel.errors().observe(owner, oneShot -> {
             String text = oneShot.take();
             if (text != null && binding != null) {
@@ -138,6 +153,10 @@ public final class DeviceSettingsFragment extends Fragment {
         rows.clear();
         dialogueButtonsMax = -1;
         builtQuickSelects = null;
+        volumeLimitRange = null;
+        volumeLimitTracking = false;
+        statusLightTracking = false;
+        statusLightRange = null;
         binding = null;
     }
 
@@ -170,6 +189,7 @@ public final class DeviceSettingsFragment extends Fragment {
             renderSound(ready ? state.sound() : null);
             renderQuickSelects(ready && state.canRenameQuickSelects());
             renderSpeakers(ready ? state.speakers() : null);
+            renderDevice(ready ? state.device() : null);
         } finally {
             rendering = false;
         }
@@ -222,6 +242,57 @@ public final class DeviceSettingsFragment extends Fragment {
             return getString(level == 1 ? R.string.settings_low : level == 2 ? R.string.settings_medium : R.string.settings_high);
         }
         return Integer.toString(level);
+    }
+
+    // ---- device --------------------------------------------------------------------------------
+
+    private void renderDevice(@Nullable DeviceSettings device) {
+        FragmentDeviceSettingsBinding b = binding;
+        b.deviceSection.setVisibility(device == null || device.isEmpty() ? View.GONE : View.VISIBLE);
+        if (device == null) {
+            return;
+        }
+        b.statusLightGroup.setVisibility(device.statusLight().isPresent() ? View.VISIBLE : View.GONE);
+        device.statusLight().ifPresent(brightness -> {
+            ValueRange lightRange = device.statusLightRange();
+            if (!lightRange.equals(statusLightRange)) {
+                configure(b.statusLight, lightRange);
+                statusLightRange = lightRange;
+            }
+            if (!statusLightTracking) {
+                b.statusLight.setValue((float) lightRange.clamp(brightness));
+            }
+            b.statusLightValue.setText(formatStatusLight(brightness));
+        });
+        b.volumeLimitGroup.setVisibility(device.volumeLimit().isPresent() ? View.VISIBLE : View.GONE);
+        if (device.volumeLimit().isEmpty()) {
+            return;
+        }
+        ValueRange range = device.volumeLimitRange();
+        if (!range.equals(volumeLimitRange)) {
+            configure(b.volumeLimit, range);
+            volumeLimitRange = range;
+        }
+        int limit = device.volumeLimit().getAsInt();
+        if (!volumeLimitTracking) {
+            b.volumeLimit.setValue((float) range.clamp(limit));
+        }
+        b.volumeLimitValue.setText(limit >= 100 ? getString(R.string.settings_volume_limit_none) : Integer.toString(limit));
+    }
+
+    private String formatStatusLight(float brightness) {
+        ValueRange range = statusLightRange;
+        boolean off = range != null ? brightness <= range.min() : Math.round(brightness) == 0;
+        return off ? getString(R.string.settings_off) : getString(R.string.settings_percent, Math.round(brightness));
+    }
+
+    private void setVolumeLimit(int limit) {
+        PlayerInfo player = repository.selectedPlayer().getValue();
+        if (player != null) {
+            long playerId = player.playerId();
+            // the app keeps to the limit itself: the AVR does not apply it to the HEOS protocol
+            viewModel.setVolumeLimit(limit, stored -> repository.volumeLimitChanged(playerId, stored));
+        }
     }
 
     // ---- quick selects -------------------------------------------------------------------------

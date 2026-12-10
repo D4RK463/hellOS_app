@@ -152,4 +152,10 @@
     <string name="quick_select_rename">Umbenennen</string>
     <string name="quick_select_rename_confirm">Umbenennen</string>
     <string name="quick_select_name">Name</string>
+    <string name="settings_device_title">Gerät</string>
+    <string name="settings_volume_limit">Maximale Lautstärke</string>
+    <string name="settings_volume_limit_none">Keine Begrenzung</string>
+    <string name="settings_volume_limit_hint">Lauter stellt die App diesen AVR nicht, auch nicht mit den Lautstärketasten des Handys. Die Grenze wird wie in der HEOS-App im AVR gespeichert, der AVR wendet sie aber nicht auf Lautstärkeänderungen aus anderen Apps an.</string>
+    <string name="settings_status_light">Status-LED</string>
+    <string name="settings_percent">%1$d %%</string>
 </resources>

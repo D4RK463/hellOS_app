@@ -20,7 +20,8 @@ The UPnP service of the HEOS AVR offers more, as sections of the device settings
   numbers), crossover and subwoofer (`GetSurroundSpeakerConfig`)
 - TV remote control: learn buttons of the TV remote for volume, inputs and quick selects
   (`SetTvIrLearn`; learned buttons are the `irCode…` values of `GetTvConfig`)
-- Device: maximum volume (`VolumeLimit`), LED brightness, touch controls, Bluetooth, firmware
+- Device: touch controls (`TOUCH` in `GetLEDConfig`; first find out on the device whether it locks
+  them or only switches their light), Bluetooth, firmware
 - Live updates of these settings over a UPnP event subscription
 
 Not offered on purpose: amplifier and impedance settings (`ampBridged`, `impedance`, `ampPower`)
