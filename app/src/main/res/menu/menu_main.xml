@@ -7,6 +7,10 @@
         android:title="@string/menu_select_player"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/action_device_settings"
+        android:title="@string/menu_device_settings"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_change_device"
         android:icon="@drawable/ic_devices"
         android:title="@string/menu_change_device"

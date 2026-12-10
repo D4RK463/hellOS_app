@@ -17,6 +17,8 @@ import org.hellos.HeosSystem;
 import org.hellos.Player;
 import org.hellos.app.R;
 import org.hellos.app.avr.AudioConfig;
+import org.hellos.app.avr.AvrControls;
+import org.hellos.app.avr.DeviceControl;
 import org.hellos.app.avr.AvrAudioClient;
 import org.hellos.app.avr.SoundModeNames;
 import org.hellos.app.radio.Station;
@@ -36,6 +38,7 @@ import org.hellos.model.PlayMode;
 import org.hellos.model.PlayState;
 import org.hellos.model.PlayerInfo;
 import org.hellos.model.QueueItem;
+import org.hellos.model.QuickSelect;
 import org.hellos.model.Range;
 import org.hellos.model.RepeatMode;
 
@@ -69,6 +72,8 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     public static final int BROWSE_PAGE_SIZE = 100;
     /** Time the AVR needs after an input change before it reports the mode of the new input. */
     private static final long SOUND_MODE_AFTER_INPUT_MS = 1500;
+    /** Time the AVR needs before the HEOS protocol reports a changed quick select name. */
+    private static final long QUICK_SELECT_NAME_DELAY_MS = 4000;
 
     private final Context context;
     private final AppPreferences preferences;
@@ -89,6 +94,12 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     private AvrAudioClient avrClient;
     /** Incremented on every sound mode request, so only the newest answer is shown. */
     private int soundModeRequest;
+    /**
+     * Highest volume the app sets on the selected player: the volume limit of the AVR (see
+     * {@link #refreshVolumeLimit}), 100 for other players. The AVR stores the limit but does not
+     * apply it to the HEOS protocol, so the app keeps to it itself.
+     */
+    private int volumeLimit = 100;
 
     @Nullable
     private HeosSystem heos;
@@ -112,6 +123,7 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     private final MutableLiveData<OneShot<String>> messages = new MutableLiveData<>();
     private final MutableLiveData<FolderProgress> folderProgress = new MutableLiveData<>();
     private final MutableLiveData<SoundModeState> soundMode = new MutableLiveData<>();
+    private final MutableLiveData<List<QuickSelect>> quickSelects = new MutableLiveData<>(List.of());
 
     /**
      * The radio station last started from the app. HEOS only knows the stream URL, so its name and
@@ -149,6 +161,8 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     public LiveData<FolderProgress> folderProgress() { return folderProgress; }
     /** Sound mode of the selected player; {@code null} if it is not an AVR with sound modes. */
     public LiveData<SoundModeState> soundMode() { return soundMode; }
+    /** Quick selects of the selected player; empty if it is not an AVR with quick selects. */
+    public LiveData<List<QuickSelect>> quickSelects() { return quickSelects; }
     /** Errors and hints to show once, e.g. in a snackbar. */
     public LiveData<OneShot<String>> messages() { return messages; }
 
@@ -365,6 +379,8 @@ public final class HeosRepository implements DefaultLifecycleObserver {
         load(player.playMode(), playMode::setValue);
         refreshQueue();
         refreshSoundMode(null);
+        refreshQuickSelects();
+        refreshVolumeLimit();
     }
 
     private void refreshNowPlaying() {
@@ -392,6 +408,8 @@ public final class HeosRepository implements DefaultLifecycleObserver {
                 nowPlaying.setValue(null);
                 queue.setValue(List.of());
                 soundMode.setValue(null);
+                quickSelects.setValue(List.of());
+                volumeLimit = 100;
                 refreshSelectedPlayer();
                 return;
             }
@@ -446,7 +464,7 @@ public final class HeosRepository implements DefaultLifecycleObserver {
     public void setVolume(int level) {
         Player player = player();
         if (player != null) {
-            run(player.setVolume(Math.max(0, Math.min(100, level))));
+            run(player.setVolume(Math.max(0, Math.min(volumeLimit, level))));
         }
     }
 
@@ -463,8 +481,52 @@ public final class HeosRepository implements DefaultLifecycleObserver {
         if (player == null || !isConnected()) {
             return false;
         }
+        if (up) {
+            int current = Objects.requireNonNullElse(volume.getValue(), new Volume(0, false)).level();
+            if (current + VOLUME_KEY_STEP > volumeLimit) {
+                // not above the limit; a volume above it (e.g. set with the remote) is left as it is
+                if (current < volumeLimit) {
+                    run(player.setVolume(volumeLimit));
+                }
+                return true;
+            }
+        }
         run(up ? player.volumeUp(VOLUME_KEY_STEP) : player.volumeDown(VOLUME_KEY_STEP));
         return true;
+    }
+
+    // ---- volume limit (HEOS AVR, over its UPnP service) ----------------------------------------
+
+    /** Reads the volume limit of the selected player; players without one keep 100. */
+    private void refreshVolumeLimit() {
+        PlayerInfo selected = selectedPlayer.getValue();
+        String host = selected == null ? null : selected.ipAddress().filter(ip -> !ip.isBlank()).orElse(null);
+        if (host == null) {
+            volumeLimit = 100;
+            return;
+        }
+        long playerId = selected.playerId();
+        int gen = generation;
+        avrIo.execute(() -> {
+            int limit = 100;
+            try {
+                Optional<DeviceControl> control = AvrControls.device(host);
+                if (control.isPresent()) {
+                    limit = control.get().read().volumeLimit().orElse(100);
+                }
+            } catch (IOException | RuntimeException e) {
+                Log.d(TAG, "No volume limit from " + host + ": " + e);
+            }
+            int value = limit;
+            onMain(gen, () -> volumeLimitChanged(playerId, value));
+        });
+    }
+
+    /** Called when the volume limit of a player is known or was changed in the device settings. */
+    public void volumeLimitChanged(long playerId, int limit) {
+        if (selectedId() == playerId) {
+            volumeLimit = Math.max(0, Math.min(100, limit));
+        }
     }
 
     // ---- queue ---------------------------------------------------------------------------------
@@ -551,14 +613,80 @@ public final class HeosRepository implements DefaultLifecycleObserver {
 
     public void playInput(InputChoice choice) {
         // the AVR keeps a sound mode per input: read it again once the input has switched
-        load(choice.play().get(), ignored -> {
+        load(choice.play().get(), ignored -> refreshSoundModeLater());
+    }
+
+    private void refreshSoundModeLater() {
+        int gen = generation;
+        main.postDelayed(() -> {
+            if (gen == generation && started) {
+                refreshSoundMode(null);
+            }
+        }, SOUND_MODE_AFTER_INPUT_MS);
+    }
+
+    // ---- quick selects (AVR) -------------------------------------------------------------------
+
+    private void refreshQuickSelects() {
+        Player player = player();
+        if (player == null) {
+            quickSelects.setValue(List.of());
+            return;
+        }
+        long playerId = selectedId();
+        // players that are no AVR answer with an error: no quick selects, no message
+        load(player.quickSelects(), list -> {
+            if (selectedId() == playerId) {
+                quickSelects.setValue(List.copyOf(list));
+            }
+        }, error -> {
+            if (selectedId() == playerId) {
+                quickSelects.setValue(List.of());
+            }
+        });
+    }
+
+    /** Recalls a quick select: input, volume and sound mode stored in it. */
+    public void playQuickSelect(QuickSelect quickSelect) {
+        Player player = player();
+        if (player != null) {
+            load(player.playQuickSelect(quickSelect.id()), ignored -> refreshSoundModeLater());
+        }
+    }
+
+    /** Stores the current input, volume and sound mode of the selected AVR in a quick select. */
+    public void storeQuickSelect(QuickSelect quickSelect) {
+        Player player = player();
+        if (player == null) {
+            return;
+        }
+        load(player.setQuickSelect(quickSelect.id()), ignored -> {
+            message(context.getString(R.string.quick_select_stored, quickSelect.name()));
+            // the device may name it after the stored input; it reports a new name with a delay
             int gen = generation;
             main.postDelayed(() -> {
                 if (gen == generation && started) {
-                    refreshSoundMode(null);
+                    refreshQuickSelects();
                 }
-            }, SOUND_MODE_AFTER_INPUT_MS);
+            }, QUICK_SELECT_NAME_DELAY_MS);
         });
+    }
+
+    /**
+     * Shows a name changed outside of the HEOS protocol (see {@code QuickSelectNaming}) right away;
+     * the HEOS protocol reports it only after a few seconds.
+     */
+    public void quickSelectRenamed(long playerId, int id, String name) {
+        if (selectedId() != playerId) {
+            return;
+        }
+        List<QuickSelect> list = new ArrayList<>(Objects.requireNonNullElse(quickSelects.getValue(), List.of()));
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id() == id) {
+                list.set(i, new QuickSelect(id, name));
+            }
+        }
+        quickSelects.setValue(List.copyOf(list));
     }
 
     // ---- sound mode (HEOS AVR, over its UPnP service, not over HEOS) --------------------------

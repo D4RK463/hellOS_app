@@ -45,6 +45,12 @@ final class ControlBar {
             public void onStopTrackingTouch(@NonNull Slider slider) {
                 draggingVolume = false;
                 repository.setVolume((int) slider.getValue());
+                // back to the current volume until the device reports the new one: a value above
+                // the volume limit is not set, so no report would move the slider back
+                Volume current = repository.volume().getValue();
+                if (current != null) {
+                    renderVolume(current);
+                }
             }
         });
 
